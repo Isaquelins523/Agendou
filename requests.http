@@ -1,0 +1,161 @@
+### Agendou — testes manuais da API
+### Requer a extensão "REST Client" (Cursor/VS Code): clique em "Send Request"
+### acima de cada bloco, na ordem. As variáveis @company_id/@service_id/@appointment_id
+### são preenchidas automaticamente a partir da resposta da requisição anterior.
+###
+### Suba o servidor antes: npm run dev
+
+@baseUrl = http://localhost:3333
+
+### 1. Health check — esperado: 200 { "status": "ok" }
+GET {{baseUrl}}/health
+
+
+### 2. Criar empresa — esperado: 201, com "slug" gerado a partir do nome
+# @name createCompany
+POST {{baseUrl}}/companies
+Content-Type: application/json
+
+{
+  "name": "Barbearia do Ze"
+}
+
+###
+@company_id = {{createCompany.response.body.id}}
+
+
+### 3. Repetir com o mesmo nome — esperado: 201 de novo, mas com slug diferente (sufixo),
+###    NÃO um erro de conflito
+POST {{baseUrl}}/companies
+Content-Type: application/json
+
+{
+  "name": "Barbearia do Ze"
+}
+
+
+### 4. Nome curto demais — esperado: 400 (validação)
+POST {{baseUrl}}/companies
+Content-Type: application/json
+
+{
+  "name": "a"
+}
+
+
+### 5. Buscar empresa por ID — esperado: 200
+GET {{baseUrl}}/companies/{{company_id}}
+
+
+### 6. Buscar empresa por ID inexistente — esperado: 404
+GET {{baseUrl}}/companies/00000000-0000-0000-0000-000000000000
+
+
+### 7. Criar serviço para a empresa — esperado: 201
+# @name createService
+POST {{baseUrl}}/companies/{{company_id}}/services
+Content-Type: application/json
+
+{
+  "name": "Corte de cabelo",
+  "durationMinutes": 30,
+  "priceCents": 4000
+}
+
+###
+@service_id = {{createService.response.body.id}}
+
+
+### 8. Duração zero — esperado: 400
+POST {{baseUrl}}/companies/{{company_id}}/services
+Content-Type: application/json
+
+{
+  "name": "Servico invalido",
+  "durationMinutes": 0,
+  "priceCents": 1000
+}
+
+
+### 9. Listar serviços da empresa — esperado: 200, array com o serviço criado
+GET {{baseUrl}}/companies/{{company_id}}/services
+
+
+### 10. Criar agendamento — esperado: 201, status "pending",
+###     serviceName/servicePriceCents = snapshot do serviço
+# @name createAppointment
+POST {{baseUrl}}/companies/{{company_id}}/appointments
+Content-Type: application/json
+
+{
+  "serviceId": "{{service_id}}",
+  "clientName": "Cliente Teste",
+  "clientPhone": "+5581999998888",
+  "scheduledAt": "2099-01-01T12:00:00.000Z"
+}
+
+###
+@appointment_id = {{createAppointment.response.body.id}}
+
+
+### 11. Agendar no passado — esperado: 400
+POST {{baseUrl}}/companies/{{company_id}}/appointments
+Content-Type: application/json
+
+{
+  "serviceId": "{{service_id}}",
+  "clientName": "Cliente Teste",
+  "clientPhone": "+5581999998888",
+  "scheduledAt": "2020-01-01T12:00:00.000Z"
+}
+
+
+### 12. Buscar agendamento por ID — esperado: 200, status "pending"
+GET {{baseUrl}}/companies/{{company_id}}/appointments/{{appointment_id}}
+
+
+### 13. Listar agendamentos pendentes da empresa — esperado: 200, array com 1 item
+GET {{baseUrl}}/companies/{{company_id}}/appointments?status=pending
+
+
+### 14. Confirmar o agendamento (pending -> confirmed) — esperado: 200, status "confirmed"
+PATCH {{baseUrl}}/companies/{{company_id}}/appointments/{{appointment_id}}/status
+Content-Type: application/json
+
+{
+  "status": "confirmed"
+}
+
+
+### 15. Tentar voltar para pending (transição inválida) — esperado: 400
+PATCH {{baseUrl}}/companies/{{company_id}}/appointments/{{appointment_id}}/status
+Content-Type: application/json
+
+{
+  "status": "pending"
+}
+
+
+### 16. Desativar o serviço (soft delete) — esperado: 200, active: false
+DELETE {{baseUrl}}/services/{{service_id}}
+
+
+### 17. Tentar agendar com o serviço desativado — esperado: 400
+POST {{baseUrl}}/companies/{{company_id}}/appointments
+Content-Type: application/json
+
+{
+  "serviceId": "{{service_id}}",
+  "clientName": "Outro Cliente",
+  "clientPhone": "+5581999997777",
+  "scheduledAt": "2099-02-01T12:00:00.000Z"
+}
+
+
+### 18. Concluir o atendimento (confirmed -> completed) — esperado: 200, status "completed"
+PATCH {{baseUrl}}/companies/{{company_id}}/appointments/{{appointment_id}}/status
+Content-Type: application/json
+
+{
+  "status": "completed"
+}

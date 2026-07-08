@@ -110,7 +110,7 @@ Esta seção é viva: toda funcionalidade nova entra aqui, junto do que precisa 
 
 ### Módulo `companies` (empresas/salões)
 
-O tenant do sistema. Todo o restante do domínio (agendamentos, serviços, etc.) será isolado por
+O tenant do sistema. Todo o restante do domínio (agendamentos, serviços, etc.) é isolado por
 `company_id`.
 
 **Endpoints:**
@@ -144,6 +144,90 @@ WhatsApp), `evolution_instance_name`, `timezone` (default `America/Sao_Paulo`), 
 **Testes automatizados:** `src/modules/companies/companies.service.spec.ts` (regras de negócio,
 com repository mockado) e `src/shared/utils/slugify.spec.ts` (geração de slug).
 
+### Módulo `services` (catálogo de serviços)
+
+Os serviços que um salão oferece (corte, barba, escova...), cada um com duração e preço. É filho
+de `companies` — todo serviço pertence a uma empresa.
+
+**Endpoints:**
+
+| Método | Rota                                    | Descrição                                                  |
+| ------ | ---------------------------------------- | -------------------------------------------------------------- |
+| POST   | `/companies/:companyId/services`        | Cadastra um serviço. Body: `{ "name", "durationMinutes", "priceCents" }` |
+| GET    | `/companies/:companyId/services`        | Lista os serviços da empresa (`?onlyActive=true` para filtrar) |
+| GET    | `/services/:id`                          | Busca um serviço pelo ID                                       |
+| PATCH  | `/services/:id`                          | Atualiza nome/duração/preço/ativo (todos os campos opcionais)  |
+| DELETE | `/services/:id`                          | Desativa o serviço (soft delete — não apaga do banco)          |
+
+**Regras de negócio:**
+
+- `priceCents` é sempre inteiro (preço em centavos — nunca usamos float para dinheiro).
+- `durationMinutes` deve ser > 0 e `priceCents` não pode ser negativo, tanto na criação quanto
+  na atualização parcial.
+- Desativar um serviço (`DELETE`) não remove o registro — só marca `active: false`, para não
+  quebrar o histórico de agendamentos que já referenciam esse serviço.
+- Criar/listar serviços para uma empresa inexistente retorna `404`.
+
+**Tabela `services`:** `id`, `company_id` (FK -> companies, cascade), `name`, `duration_minutes`,
+`price_cents`, `active` (default `true`), `created_at`, `updated_at`.
+
+**O que testar manualmente:**
+
+1. `POST /companies/:companyId/services` com dados válidos -> `201`.
+2. `POST` com `durationMinutes: 0` ou `priceCents: -1` -> `400`.
+3. `POST` para uma empresa inexistente -> `404`.
+4. `GET /companies/:companyId/services?onlyActive=true` após desativar um serviço -> ele some da lista.
+5. `DELETE /services/:id` -> `active` vira `false`, mas o registro continua existindo (`GET` ainda funciona).
+
+**Testes automatizados:** `src/modules/services/services.service.spec.ts`.
+
+### Módulo `appointments` (agendamentos)
+
+O coração do produto: o cliente final marca um horário para um serviço de uma empresa. Sempre
+escopado por `company_id` — nenhuma query busca um agendamento sem saber de qual empresa ele é.
+
+**Endpoints:**
+
+| Método | Rota                                                      | Descrição                                                    |
+| ------ | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| POST   | `/companies/:companyId/appointments`                        | Cria um agendamento. Body: `{ "serviceId", "clientName", "clientPhone", "scheduledAt" }` |
+| GET    | `/companies/:companyId/appointments`                        | Lista agendamentos da empresa (`?status=pending` para filtrar)     |
+| GET    | `/companies/:companyId/appointments/:id`                    | Busca um agendamento pelo ID                                      |
+| PATCH  | `/companies/:companyId/appointments/:id/status`              | Muda o status. Body: `{ "status": "confirmed" \| "cancelled" \| "completed" \| "no_show" }` |
+
+**Regras de negócio:**
+
+- Ao criar, o `serviceId` precisa existir **e pertencer à mesma empresa** (`404` caso contrário)
+  e estar **ativo** (`400` caso contrário).
+- O nome e o preço do serviço são **fotografados** (`service_name`, `service_price_cents`) no
+  momento da criação — se o dono mudar o preço ou desativar o serviço depois, agendamentos já
+  feitos não são afetados retroativamente.
+- Não é possível agendar para uma data/hora no passado (`400`).
+- **Máquina de estados** para o campo `status` — só são permitidas estas transições:
+  - `pending` → `confirmed` ou `cancelled`
+  - `confirmed` → `completed`, `cancelled` ou `no_show`
+  - `completed`, `cancelled`, `no_show` são estados terminais (não saem para lugar nenhum)
+  - Qualquer transição fora dessa lista retorna `400`.
+
+**Tabela `appointments`:** `id`, `company_id` (FK -> companies, cascade), `service_id` (FK ->
+services, `SET NULL` se o serviço for removido — o histórico não se perde), `service_name`,
+`service_price_cents` (snapshot), `client_name`, `client_phone`, `scheduled_at`, `status` (enum),
+`confirmation_sent_at`, `reminder_sent_at` (preenchidos futuramente pelo módulo de WhatsApp),
+`created_at`, `updated_at`.
+
+**O que testar manualmente:**
+
+1. Criar uma empresa, um serviço, e então um agendamento referenciando esse serviço -> `201`.
+2. Criar agendamento com `scheduledAt` no passado -> `400`.
+3. Criar agendamento com um `serviceId` de outra empresa -> `404`.
+4. Desativar o serviço e tentar criar um novo agendamento com ele -> `400`.
+5. `PATCH .../status` de `pending` para `confirmed` -> `200`. Tentar depois voltar para `pending`
+   -> `400` (transição inválida).
+6. `GET /companies/:companyId/appointments?status=pending` -> só retorna os pendentes.
+
+**Testes automatizados:** `src/modules/appointments/appointments.service.spec.ts` (inclui casos
+parametrizados cobrindo todas as transições válidas e inválidas da máquina de estados).
+
 ### Infraestrutura transversal (não é uma feature, mas sustenta todas)
 
 - **Tratamento de erros centralizado** (`src/shared/http/error-handler.ts`): qualquer
@@ -155,8 +239,9 @@ com repository mockado) e `src/shared/utils/slugify.spec.ts` (geração de slug)
 
 ## Roadmap (próximos módulos)
 
-- [ ] `appointments` — CRUD de agendamentos + página pública de booking
-- [ ] `services` — catálogo de serviços por empresa (nome, preço, duração)
+- [x] `services` — catálogo de serviços por empresa (nome, preço, duração)
+- [x] `appointments` — CRUD de agendamentos com máquina de estados
+- [ ] Página pública de booking (o cliente final escolhe serviço/horário sem precisar de login)
 - [ ] Integração com Evolution API — conexão via QR Code e envio de mensagens
 - [ ] Cron job de confirmação e lembretes de recorrência
 - [ ] Autenticação (dono do salão)

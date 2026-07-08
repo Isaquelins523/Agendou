@@ -1,5 +1,6 @@
-import { pgTable, uuid, varchar, timestamp, pgEnum, index } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, integer, timestamp, pgEnum, index } from "drizzle-orm/pg-core";
 import { companies } from "../companies/companies.schema.js";
+import { services } from "../services/services.schema.js";
 
 export const appointmentStatusEnum = pgEnum("appointment_status", [
   "pending", // aguardando confirmação do cliente via WhatsApp
@@ -25,9 +26,14 @@ export const appointments = pgTable(
     clientName: varchar("client_name", { length: 120 }).notNull(),
     clientPhone: varchar("client_phone", { length: 20 }).notNull(),
 
-    // Idem: `serviceName` como texto livre por enquanto. Uma tabela `services`
-    // (com preço/duração por company) é o próximo passo natural, não este.
+    /**
+     * `SET NULL` (não `CASCADE`): se o serviço for removido/desativado depois,
+     * o agendamento histórico continua existindo — por isso o nome/preço do
+     * serviço também são "fotografados" abaixo em vez de depender de um join.
+     */
+    serviceId: uuid("service_id").references(() => services.id, { onDelete: "set null" }),
     serviceName: varchar("service_name", { length: 120 }).notNull(),
+    servicePriceCents: integer("service_price_cents").notNull(),
 
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
 

@@ -8,6 +8,13 @@
       "when": 1783298358698,
       "tag": "0000_init_companies_and_appointments",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1783471651169,
+      "tag": "0001_add_services_and_link_appointments",
+      "breakpoints": true
     }
   ]
 }

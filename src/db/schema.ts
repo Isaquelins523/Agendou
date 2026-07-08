@@ -4,4 +4,5 @@
  * para inferência de tipos em `db.query.*`.
  */
 export * from "../modules/companies/companies.schema.js";
+export * from "../modules/services/services.schema.js";
 export * from "../modules/appointments/appointments.schema.js";

@@ -4,6 +4,8 @@ import type { PinoLoggerOptions } from "fastify/types/logger.js";
 import { env } from "./config/env.js";
 import { errorHandler } from "./shared/http/error-handler.js";
 import { companiesRoutes } from "./modules/companies/companies.routes.js";
+import { servicesRoutes } from "./modules/services/services.routes.js";
+import { appointmentsRoutes } from "./modules/appointments/appointments.routes.js";
 
 type LoggerOptions = FastifyLoggerOptions & PinoLoggerOptions;
 
@@ -31,7 +33,10 @@ export function buildApp() {
   });
 
   app.register(companiesRoutes, { prefix: "/companies" });
-  // app.register(appointmentsRoutes, { prefix: "/appointments" });
+  // services e appointments definem seus próprios paths completos (ex:
+  // /companies/:companyId/services) por serem recursos filhos de companies.
+  app.register(servicesRoutes);
+  app.register(appointmentsRoutes);
 
   return app;
 }
